@@ -1,0 +1,828 @@
+
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Teachable Machine + Arduino</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    background: #101827;
+    color: white;
+    padding: 25px;
+}
+
+.container {
+    max-width: 1050px;
+    margin: auto;
+}
+
+header {
+    text-align: center;
+    margin-bottom: 30px;
+}
+
+header h1 {
+    color: #38bdf8;
+    margin-bottom: 10px;
+}
+
+header p {
+    color: #94a3b8;
+}
+
+.panel {
+    background: #1e293b;
+    padding: 22px;
+    border-radius: 15px;
+    margin-bottom: 20px;
+}
+
+h2 {
+    color: #38bdf8;
+    margin-bottom: 18px;
+}
+
+button {
+    padding: 13px 18px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: white;
+    font-weight: bold;
+    cursor: pointer;
+    margin: 5px;
+}
+
+button:hover {
+    opacity: .85;
+}
+
+.virtual {
+    background: #059669;
+}
+
+.stop {
+    background: #dc2626;
+}
+
+.status {
+    background: #334155;
+    padding: 13px;
+    border-radius: 8px;
+    margin-bottom: 15px;
+}
+
+.connected {
+    color: #4ade80;
+}
+
+.disconnected {
+    color: #f87171;
+}
+
+.camera {
+    display: flex;
+    justify-content: center;
+    margin: 20px 0;
+}
+
+canvas {
+    max-width: 100%;
+    border-radius: 12px;
+}
+
+#message {
+    text-align: center;
+    color: #facc15;
+    margin: 15px 0;
+}
+
+#predictions {
+    margin-top: 15px;
+}
+
+.prediction {
+    background: #334155;
+    padding: 12px;
+    border-radius: 8px;
+    margin-bottom: 8px;
+}
+
+.led-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+}
+
+.led {
+    background: #334155;
+    padding: 22px 10px;
+    border-radius: 12px;
+    text-align: center;
+}
+
+.bulb {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: #64748b;
+    margin: 0 auto 12px;
+    box-shadow: inset 0 0 8px #111;
+    transition: .3s;
+}
+
+.bulb.on {
+    background: #22c55e;
+    box-shadow: 0 0 20px #22c55e;
+}
+
+.bulb.virtual-on {
+    box-shadow: 0 0 20px currentColor;
+}
+
+.led p {
+    margin-top: 8px;
+    color: #cbd5e1;
+}
+
+.servo-info {
+    text-align: center;
+    padding: 15px;
+}
+
+.angle {
+    font-size: 50px;
+    color: #4ade80;
+    font-weight: bold;
+    margin: 10px;
+}
+
+.progress {
+    background: #334155;
+    height: 12px;
+    border-radius: 20px;
+    overflow: hidden;
+    margin-top: 20px;
+}
+
+#progressBar {
+    background: #38bdf8;
+    height: 100%;
+    width: 0%;
+    transition: .4s;
+}
+
+@media(max-width:650px) {
+    .led-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    body {
+        padding: 12px;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<header>
+    <h1>TEACHABLE MACHINE + ARDUINO</h1>
+    <p>Sistema de reconocimiento y control de LEDs y servomotor</p>
+</header>
+
+<!-- CONEXION -->
+
+<section class="panel">
+
+    <h2>Conexión Arduino</h2>
+
+    <div class="status">
+        Estado:
+        <strong id="status" class="disconnected">
+            Desconectado
+        </strong>
+    </div>
+
+    <button onclick="connectArduino()">
+        Conectar con Arduino
+    </button>
+
+    <button class="virtual" onclick="startVirtual()">
+        Modo virtual
+    </button>
+
+    <button class="stop" onclick="stopSystem()">
+        Detener sistema
+    </button>
+
+    <p id="connectionMessage" style="margin-top:15px">
+        Selecciona un modo de conexión.
+    </p>
+
+</section>
+
+<!-- TEACHABLE MACHINE -->
+
+<section class="panel">
+
+    <h2>Reconocimiento de Teachable Machine</h2>
+
+    <button onclick="startCamera()">
+        Iniciar reconocimiento
+    </button>
+
+    <div class="camera" id="webcam-container"></div>
+
+    <div id="message">
+        Esperando cámara...
+    </div>
+
+    <h3>Clases detectadas</h3>
+
+    <div id="predictions"></div>
+
+</section>
+
+<!-- LEDS -->
+
+<section class="panel">
+
+    <h2>Control de LEDs</h2>
+
+    <div class="led-grid">
+
+        <div class="led">
+            <div class="bulb" id="led1"></div>
+            <h3>LED 1</h3>
+            <p id="ledStatus1">Apagado</p>
+        </div>
+
+        <div class="led">
+            <div class="bulb" id="led2"></div>
+            <h3>LED 2</h3>
+            <p id="ledStatus2">Apagado</p>
+        </div>
+
+        <div class="led">
+            <div class="bulb" id="led3"></div>
+            <h3>LED 3</h3>
+            <p id="ledStatus3">Apagado</p>
+        </div>
+
+        <div class="led">
+            <div class="bulb" id="led4"></div>
+            <h3>LED 4</h3>
+            <p id="ledStatus4">Apagado</p>
+        </div>
+
+    </div>
+
+</section>
+
+<!-- SERVO -->
+
+<section class="panel">
+
+    <h2>Servomotor</h2>
+
+    <div class="servo-info">
+
+        <p>Posición actual</p>
+
+        <div class="angle">
+            <span id="angle">0</span>°
+        </div>
+
+        <div class="progress">
+            <div id="progressBar"></div>
+        </div>
+
+        <p id="servoMessage" style="margin-top:15px">
+            Servo en posición inicial.
+        </p>
+
+    </div>
+
+</section>
+
+</div>
+
+<script>
+
+// CONFIGURACIÓN
+
+const MODEL_URL = "./";
+const CONFIDENCE = 0.75;
+
+const virtualColors = [
+    "#facc15",
+    "#fb923c",
+    "#a78bfa",
+    "#f472b6"
+];
+
+let model = null;
+let webcam = null;
+let running = false;
+let mode = null;
+let port = null;
+let writer = null;
+let reader = null;
+
+let lastClass = -1;
+let lastAngle = 0;
+
+// ESTADO DE CONEXIÓN
+
+function setStatus(message, connected) {
+
+    const status = document.getElementById("status");
+
+    status.textContent = message;
+
+    status.className = connected
+        ? "connected"
+        : "disconnected";
+}
+
+// CONECTAR ARDUINO FÍSICO
+
+async function connectArduino() {
+
+    if (!("serial" in navigator)) {
+
+        alert("Utiliza Google Chrome o Microsoft Edge.");
+
+        return;
+    }
+
+    try {
+
+        port = await navigator.serial.requestPort();
+
+        await port.open({ baudRate: 9600 });
+
+        writer = port.writable.getWriter();
+
+        mode = "physical";
+
+        setStatus("Puerto USB abierto", true);
+
+        document.getElementById("connectionMessage").textContent =
+            "Puerto serie abierto. Verificando comunicación con Arduino...";
+
+        // ESCUCHAR RESPUESTA DEL ARDUINO
+
+        if (port.readable) {
+
+            reader = port.readable.getReader();
+
+            readArduino();
+
+        }
+
+        await sendCommand("PING");
+
+    } catch (error) {
+
+        console.error(error);
+
+        setStatus("Desconectado", false);
+
+        document.getElementById("connectionMessage").textContent =
+            "No se pudo establecer la conexión.";
+
+    }
+}
+
+// LEER RESPUESTA DE ARDUINO
+
+async function readArduino() {
+
+    try {
+
+        while (reader) {
+
+            const { value, done } = await reader.read();
+
+            if (done) break;
+
+            if (value) {
+
+                const response =
+                    new TextDecoder().decode(value);
+
+                if (response.includes("READY")) {
+
+                    setStatus("Arduino conectado", true);
+
+                    document.getElementById("connectionMessage").textContent =
+                        "Arduino conectado correctamente.";
+
+                }
+
+            }
+
+        }
+
+    } catch (error) {
+
+        console.error(error);
+
+    }
+}
+
+// MODO VIRTUAL
+
+function startVirtual() {
+
+    if (mode === "physical") {
+
+        alert("Detén primero la conexión física.");
+
+        return;
+    }
+
+    mode = "virtual";
+
+    setStatus("Modo virtual activo", true);
+
+    document.getElementById("connectionMessage").textContent =
+        "Simulación activada correctamente.";
+
+    document.getElementById("message").textContent =
+        "Listo para reconocer las clases.";
+
+}
+
+// ENVIAR COMANDOS
+
+async function sendCommand(command) {
+
+    if (mode !== "physical" || !writer) return;
+
+    try {
+
+        await writer.write(
+            new TextEncoder().encode(command + "\n")
+        );
+
+    } catch (error) {
+
+        console.error(error);
+
+        document.getElementById("connectionMessage").textContent =
+            "Error al enviar datos a Arduino.";
+
+    }
+
+}
+
+// CARGAR MODELO
+
+async function loadModel() {
+
+    if (model) return;
+
+    document.getElementById("message").textContent =
+        "Cargando modelo...";
+
+    model = await tmImage.load(
+        MODEL_URL + "model.json",
+        MODEL_URL + "metadata.json"
+    );
+
+    if (model.getTotalClasses() !== 4) {
+
+        throw new Error("El modelo debe tener exactamente 4 clases.");
+
+    }
+
+    document.getElementById("message").textContent =
+        "Modelo cargado correctamente.";
+
+}
+
+// INICIAR CÁMARA
+
+async function startCamera() {
+
+    if (!mode) {
+
+        alert("Primero conecta Arduino o inicia el modo virtual.");
+
+        return;
+    }
+
+    try {
+
+        await loadModel();
+
+        if (!webcam) {
+
+            webcam = new tmImage.Webcam(320, 320, true);
+
+            await webcam.setup();
+
+            await webcam.play();
+
+            document.getElementById("webcam-container")
+                .appendChild(webcam.canvas);
+
+        }
+
+        running = true;
+
+        lastClass = -1;
+
+        loop();
+
+        document.getElementById("message").textContent =
+            "Reconocimiento iniciado.";
+
+    } catch (error) {
+
+        console.error(error);
+
+        alert("Error al iniciar cámara o cargar el modelo: " + error.message);
+
+    }
+}
+
+// BUCLE
+
+async function loop() {
+
+    if (!running) return;
+
+    webcam.update();
+
+    await predict();
+
+    if (running) {
+
+        requestAnimationFrame(loop);
+
+    }
+
+}
+
+// DETECTAR CLASE
+
+async function predict() {
+
+    const predictions = await model.predict(webcam.canvas);
+
+    const container = document.getElementById("predictions");
+
+    container.innerHTML = "";
+
+    let bestIndex = -1;
+    let bestProbability = 0;
+
+    predictions.forEach((p, index) => {
+
+        container.innerHTML += `
+            <div class="prediction">
+                ${p.className}:
+                <strong>${(p.probability * 100).toFixed(1)}%</strong>
+            </div>
+        `;
+
+        if (p.probability > bestProbability) {
+
+            bestProbability = p.probability;
+
+            bestIndex = index;
+
+        }
+
+    });
+
+    if (bestProbability >= CONFIDENCE && bestIndex >= 0 && bestIndex < 4) {
+
+        if (bestIndex !== lastClass) {
+
+            lastClass = bestIndex;
+
+            await activateClass(bestIndex);
+
+        }
+
+    } else {
+
+        lastClass = -1;
+
+        await turnOffLEDs();
+
+    }
+
+}
+
+// ACTIVAR CLASE Y LED
+
+async function activateClass(index) {
+
+    const ledNumber = index + 1;
+
+    const angle = (index + 1) * 20;
+
+    await showLED(ledNumber);
+
+    await moveServo(angle);
+
+    document.getElementById("message").textContent =
+        "Clase " + ledNumber +
+        " detectada | LED " + ledNumber +
+        " encendido | Servo: " + angle + "°";
+
+}
+
+// ENCENDER LED
+
+async function showLED(number) {
+
+    for (let i = 1; i <= 4; i++) {
+
+        const bulb = document.getElementById("led" + i);
+
+        bulb.className = "bulb";
+
+        bulb.style.background = "";
+
+        bulb.style.color = "";
+
+        document.getElementById("ledStatus" + i).textContent =
+            "Apagado";
+
+    }
+
+    const bulb = document.getElementById("led" + number);
+
+    if (mode === "virtual") {
+
+        bulb.className = "bulb virtual-on";
+
+        bulb.style.background = virtualColors[number - 1];
+
+        bulb.style.color = virtualColors[number - 1];
+
+    } else {
+
+        bulb.className = "bulb on";
+
+    }
+
+    document.getElementById("ledStatus" + number).textContent =
+        "ENCENDIDO";
+
+    await sendCommand("LED:" + number);
+
+}
+
+// MOVER SERVO
+
+async function moveServo(degrees) {
+
+    lastAngle = degrees;
+
+    document.getElementById("angle").textContent =
+        degrees;
+
+    document.getElementById("progressBar").style.width =
+        (degrees / 80 * 100) + "%";
+
+    if (mode === "virtual") {
+
+        document.getElementById("servoMessage").textContent =
+            "SIMULACIÓN: Servomotor moviéndose a " +
+            degrees + " grados.";
+
+    } else {
+
+        document.getElementById("servoMessage").textContent =
+            "Enviando movimiento de " + degrees + " grados a Arduino.";
+
+    }
+
+    await sendCommand("ANGLE:" + degrees);
+
+}
+
+// APAGAR LEDS
+
+async function turnOffLEDs() {
+
+    for (let i = 1; i <= 4; i++) {
+
+        document.getElementById("led" + i).className = "bulb";
+
+        document.getElementById("led" + i).style.background = "";
+
+        document.getElementById("led" + i).style.color = "";
+
+        document.getElementById("ledStatus" + i).textContent =
+            "Apagado";
+
+    }
+
+    await sendCommand("OFF");
+
+}
+
+// DETENER SISTEMA
+
+async function stopSystem() {
+
+    running = false;
+
+    lastClass = -1;
+
+    if (webcam) {
+
+        webcam.stop();
+
+        webcam = null;
+
+    }
+
+    document.getElementById("webcam-container").innerHTML = "";
+
+    document.getElementById("predictions").innerHTML = "";
+
+    await turnOffLEDs();
+
+    await moveServo(0);
+
+    if (reader) {
+
+        try {
+            await reader.cancel();
+        } catch (error) {}
+
+        reader.releaseLock();
+
+        reader = null;
+
+    }
+
+    if (writer) {
+
+        writer.releaseLock();
+
+        writer = null;
+
+    }
+
+    if (port) {
+
+        try {
+            await port.close();
+        } catch (error) {}
+
+        port = null;
+
+    }
+
+    mode = null;
+
+    lastAngle = 0;
+
+    document.getElementById("angle").textContent = "0";
+
+    document.getElementById("progressBar").style.width = "0%";
+
+    document.getElementById("servoMessage").textContent =
+        "Servo en posición inicial.";
+
+    setStatus("Desconectado", false);
+
+    document.getElementById("connectionMessage").textContent =
+        "Sistema detenido.";
+
+    document.getElementById("message").textContent =
+        "Reconocimiento detenido.";
+
+}
+
+</script>
+
+</body>
+</html>
